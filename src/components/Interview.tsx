@@ -19,6 +19,7 @@ import { DetectedObject, ObjectDetection } from '@tensorflow-models/coco-ssd';
 import { drawOnCanvas } from '../../utils/draw'
 
 import Webcam from 'react-webcam';
+import LiveCaptions from './LiveCaptions';
 
 type Props = {
   interviewInfo : Assess
@@ -561,13 +562,17 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                     )}
                   </div>
 
-                  {/* Candidate Name Overlay */}
-                  <div className={cn(
-                    'absolute bottom-4 left-4 px-4 py-2 bg-black/50 backdrop-blur-md text-white rounded-lg text-sm font-medium flex items-center gap-2 z-20 transition-colors duration-300 border',
-                    isRecording ? 'border-emerald-500/50' : 'border-transparent'
-                  )}>
-                    {interviewInfo.name}
-                    {isRecording && <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-1"></div>}
+                  <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex flex-col gap-2">
+                    <div className={cn(
+                      'self-start max-w-full px-4 py-2 bg-black/50 backdrop-blur-md text-white rounded-lg text-sm font-medium flex items-center gap-2 z-20 transition-colors duration-300 border',
+                      isRecording ? 'border-emerald-500/50' : 'border-transparent'
+                    )}>
+                      <span className="truncate">{interviewInfo.name}</span>
+                      {isRecording && <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-1"></div>}
+                    </div>
+                    {isRecording && !isMuted && !interviewerTalking && !transcribing && !thinking && (
+                      <LiveCaptions />
+                    )}
                   </div>
                 </div>
 
