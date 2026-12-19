@@ -66,6 +66,9 @@ model Automated_Assess {
 }
 
 model Automated_Result {
+  assessmentId String? @db.ObjectId
+  interviewerId String?
+
   id              String @id @default(auto()) @map("_id") @db.ObjectId
   name            String
   jobProfile      String

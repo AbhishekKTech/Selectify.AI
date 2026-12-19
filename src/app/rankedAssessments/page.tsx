@@ -13,32 +13,17 @@ type Props = {}
 
 const RankedAssessments = async (props: Props) => {
   const {userId} = auth();
-  const userlist = await clerkClient.users.getUserList({limit: 500});
-  const userIdArray = userlist.map(user => ({
-    userId: user.id,
-    firstName: user.firstName,
-    lastName: user.lastName,
-  }));
-    
-  if (!userId) throw Error("userId undefined");
-  
-
+  if (!userId) throw Error("Sign in required");
   const EveryResult = await prisma.automated_Result.findMany({
-    include: {
-      questions: {
-        include: {
-          strengths: true,
-          improvements: true,
-        },
-      },
-      analytics: true,
-    }, });
-  const level = (num:string) => {
-    if(num=='1') return 'Beginner'
-    else if (num=='2') return 'Intermediate'
-    else return 'Expert' 
+    where: { interviewerId: userId },
+    select: { id: true, userId: true, createdAt: true, jobProfile: true, jobtype: true, analytics: true },
+  });
+  const ids = Array.from(new Set(EveryResult.map(r => r.userId)));
+  const userIdArray = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const users = await clerkClient.users.getUserList({ userId: ids.slice(i, i + 100), limit: 100 });
+    userIdArray.push(...users.map(({ id, firstName, lastName }) => ({ userId: id, firstName, lastName })));
   }
-
   return (
     <div className="flex flex-col max-w-6xl mx-auto mt-10 p-4">
       <RankedDisplay EveryResult={EveryResult!} userIdArray={userIdArray}/>

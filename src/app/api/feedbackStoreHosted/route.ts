@@ -35,6 +35,12 @@ export async function POST(req: Request) {
         status: 401,
       });
 
+    const { assessmentId } = body;
+    if (typeof assessmentId !== "string" || !/^[a-f0-9]{24}$/i.test(assessmentId))
+      return new Response(null, { status: 400 });
+    const assessment = await prisma.automated_Assess.findUnique({ where: { id: assessmentId } });
+    if (!assessment) return new Response(null, { status: 404 });
+
     const automated_Results = await prisma.automated_Result.create({
       data: {
         name,
@@ -70,6 +76,8 @@ export async function POST(req: Request) {
             maxPoints: a.maxPoints,
           })),
         },
+        assessmentId,
+        interviewerId: assessment.userId,
         userId,
       },
     });

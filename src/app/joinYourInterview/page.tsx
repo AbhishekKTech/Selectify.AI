@@ -1,5 +1,5 @@
 // EventPage.tsx
-import { auth, clerkClient } from "@clerk/nextjs";
+import { auth } from "@clerk/nextjs";
 import { Metadata } from "next";
 import React from 'react';
 import { ScrollTextIcon} from "lucide-react";
@@ -12,10 +12,6 @@ export const metadata: Metadata = {
 const Dashboard = async () => {
   const {userId} = auth();
 
-  const userlist = await clerkClient.users.getUserList();
-  const currentUser = userlist.find(user => user.id === userId);
-  const userName = `${currentUser?.firstName} ${currentUser?.lastName}` || undefined;
-  
   if (!userId) throw Error("userId undefined");
 
   return (

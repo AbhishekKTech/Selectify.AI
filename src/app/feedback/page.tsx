@@ -1,3 +1,5 @@
+import { auth } from "@clerk/nextjs";
+import { notFound } from "next/navigation";
 import React from 'react'
 import prisma from "@/lib/db";
 import FeedbackDisplay from '@/components/FeedbackDisplay';
@@ -10,8 +12,10 @@ export default async function Feedback ({searchParams}:{
   }
 }){
   const {id} = searchParams;
-  const resultInfo = await prisma.result.findUnique({
-    where: { id },
+  const { userId } = auth();
+  if (!userId || typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) notFound();
+  const resultInfo = await prisma.result.findFirst({
+    where: { id, userId },
     include: {
       questions: {
         include: {
@@ -22,8 +26,8 @@ export default async function Feedback ({searchParams}:{
       analytics: true,
     },
   });
-  console.log("here is assessment result",resultInfo)
+  if (!resultInfo) notFound();
   return (
-    <div><FeedbackDisplay resultInfo={resultInfo!}/></div>
+    <div><FeedbackDisplay resultInfo={resultInfo}/></div>
   )
 }

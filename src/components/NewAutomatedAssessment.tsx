@@ -71,14 +71,8 @@ const NewAutomatedAssessment = ({ open, setOpen, toEdit, userName }: Props) => {
         setIsExtracting(true);
         try {
             if (file.type === 'application/pdf') {
-                const formData = new FormData();
-                formData.append('file', file);
-                const response = await fetch('https://pdf-text-extractor-api.onrender.com/extractText', {
-                    method: 'POST',
-                    body: formData
-                });
-                if (!response.ok) throw new Error('PDF extraction failed');
-                const data = await response.json();
+                const { extractPdf } = await import("@/lib/pdf");
+                const data = { text: await extractPdf(file) };
                 
                 if (data.text) {
                     const currentVal = form.getValues('jobRequirements');
@@ -195,7 +189,7 @@ const NewAutomatedAssessment = ({ open, setOpen, toEdit, userName }: Props) => {
           newQuestions[index] = generatedQuestionString;
           form.setValue('questions', newQuestions);
         } catch (error) {
-          console.error('Error generating AI question:', error);
+          alert('Question generation failed. Please retry or type your question.');
         } finally {
             setCurateWithAILoading(false);
         }

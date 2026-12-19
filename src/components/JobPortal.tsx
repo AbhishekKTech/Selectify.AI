@@ -27,9 +27,10 @@ const JobPortal: FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    fetch("https://assessment-ai.vercel.app/api/getJobListing")
+    fetch("/api/getJobListing")
       .then((response) => response.json())
       .then((data) => {
+        if (!Array.isArray(data)) throw new Error("Feed unavailable");
         setData(data);
         setLoading(false);
       })
@@ -44,6 +45,8 @@ const JobPortal: FC = () => {
 
   return (
     <>
+      <p className="mb-4">Remote jobs from <a className="underline" href="https://remotive.com">Remotive</a></p>
+      {loading ? <p>Loading jobs…</p> : !data ? <p>Jobs unavailable. <button onClick={() => window.location.reload()}>Try again</button></p> : !data.length && <p>No current openings.</p>}
       <div className="grid gap-4 place-content-start grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
       {data && data.map((job: jobType) => (
           <Card key={job.id} className="cursor-pointer shadow-md shadow-black bg-secondary transition-shadow hover:shadow-lg">
@@ -75,7 +78,7 @@ const JobPortal: FC = () => {
                 </span>
               </p>
               <p className="font-bold text-gray-600 dark:text-gray-400">
-                Main Technology :{' '}
+                Category :{' '}
                 <span className="text-primary font-normal">{job.main_technology}</span>
               </p>
               <p className="font-bold text-gray-600 dark:text-gray-400">
@@ -97,24 +100,12 @@ const JobPortal: FC = () => {
                   {job.location_iso || 'Remote'}
                 </span>
               </p>
-              <p className="font-bold text-gray-600 dark:text-gray-400">
-                Applications :{' '}
-                <span className="text-primary font-normal">{job.applications}</span>
-              </p>
-              <p className="font-bold text-gray-600 dark:text-gray-400">
-                Views :{' '}
-                <span className="text-primary font-normal">{job.views}</span>
-              </p>
-              <p className="font-bold text-gray-600 dark:text-gray-400">
-                Applications :{' '}
-                <span className="text-primary font-normal">{job.applications}</span>
-              </p>
               <Link
                 href={job.apply_url}
                 className="text-blue-500 hover:underline"
                 target="_blank"
               >
-                Apply Here
+                View on Remotive
               </Link>
             </div>
           </CardContent>

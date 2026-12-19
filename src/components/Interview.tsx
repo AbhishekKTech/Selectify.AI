@@ -22,9 +22,10 @@ import Webcam from 'react-webcam';
 
 type Props = {
   interviewInfo : Assess
+  hosted?: boolean
 }
 
-const Interview = ({interviewInfo}: Props) => {
+const Interview = ({interviewInfo, hosted = false}: Props) => {
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
   const [redo, setRedo] = useState(false);
   const [interviewerTalking, setInterviewerTalking] = useState(false);
@@ -307,6 +308,7 @@ const Interview = ({interviewInfo}: Props) => {
           }),
         });
         
+        if (![response1, ...response2Promise, response3].every(r => r.ok)) throw new Error("Evaluation unavailable");
         const overallData = await response1.json();
         const feedbackData = await Promise.all(response2Promise.map(async (resPromise) => {
           return await resPromise.json();
@@ -327,10 +329,11 @@ const Interview = ({interviewInfo}: Props) => {
           maxPoints: Number(a.maxPoints) || 10,
         })) || [];
 
-        const response = await fetch('/api/feedbackStore', {
+        const response = await fetch(hosted ? '/api/feedbackStoreHosted' : '/api/feedbackStore', {
           method: 'POST',
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            assessmentId: interviewInfo.id,
             name: interviewInfo.name,
             jobProfile: interviewInfo.jobProfile,
             companyName: interviewInfo.companyName,
@@ -346,8 +349,8 @@ const Interview = ({interviewInfo}: Props) => {
         if (response.ok) {
           await new Promise(resolve => setTimeout(resolve, 1000));
           const responseData = await response.json();
-          const { results } = responseData;
-          if (results.id) router.push(`/feedback?id=${results.id}`);
+          const results = hosted ? responseData.automated_Results : responseData.results;
+          if (results.id) router.push(`/feedback${hosted ? "Hosted" : ""}?id=${results.id}`);
         } else {
            const errorData = await response.json();
            console.error("Backend Validation Error:", errorData);

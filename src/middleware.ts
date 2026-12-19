@@ -4,10 +4,9 @@ export default authMiddleware({
   // explicitly marking sign-in and sign-up as public prevents the infinite redirect loop
   publicRoutes: [
     "/", 
-    "/feedback(.*)",
     "/sign-in(.*)",
     "/sign-up(.*)",
-    "/api/(.*)"
+    "/api/assess", "/api/autoAssess", "/api/feedbackStore", "/api/feedbackStoreHosted"
   ],
 });
 

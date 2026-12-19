@@ -6,31 +6,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 interface Props {
   EveryResult: {
     id: string;
-    name: string;
     jobProfile: string;
     jobtype: string;
-    companyName: string;
-    jobRequirements: string;
     userId: string;
     createdAt: Date;
-    level: string;
-    questions: {
-      id: string;
-      question: string;
-      answer: string;
-      isAI: boolean;
-      strengths: {
-        id: string;
-        feedbackHeading: string;
-        feedback: string;
-      }[];
-      improvements: {
-        id: string;
-        feedbackHeading: string;
-        feedback: string;
-      }[];
-    }[];
-    overview: string;
     analytics: {
       id: string;
       parameter: string;
@@ -56,7 +35,7 @@ export default function RankedDisplay({ EveryResult, userIdArray }: Props) {
     }
   };
 
-  console.log(EveryResult, userIdArray)
+
 
   const calculateAveragePoints = (analytics: { id: string; parameter: string; points: number; maxPoints: number }[]) => {
     if (analytics.length === 0) return 0;

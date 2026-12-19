@@ -67,7 +67,7 @@ For context, the candidate is applying for the position of *insert_title_here* a
 
 CRITICAL RULE: Evaluate the answers strictly. If the candidate's answer is nonsensical, completely irrelevant, gibberish, or very short, explicitly give 0 points for all relevant parameters. Do not inflate scores for poor answers.
 
-Evaluate the candidate's performance in six specific areas, each with a maximum score. Provide your assessment in the form of a JSON object under the "interviewFeedbackAnalyticsRadar" section. The six parameters to be assessed are:
+Evaluate the candidate's performance in six specific areas, each with a maximum score of 10. Use integer points from 0 to 10. Provide your assessment in the form of a JSON object under the "interviewFeedbackAnalyticsRadar" section. The six parameters to be assessed are:
 1. Communication Skills
 2. Technical Proficiency
 3. Adaptability
@@ -126,7 +126,7 @@ The question field in each object is the question asked by the interviewer and t
 Here is the array of objects:
 *insert_questions_here*
 Please limit the feedback to 150 words, the feedback should be in form of 6 distinct feedback separated with "." and do not repeat the question or the answer. You are speaking to the candidate in second person. Your answer should be in the format of 
-a JSON with key named feedback.
+a JSON object with one string field named feedback.
 `;
 
 const generateQuestionsContext = `
@@ -136,7 +136,7 @@ are the following: *insert_type_here*. The requirements for this job are the fol
 The questions the candidate is already being asked is provided in an array here: *insert_questions_here*
 Make sure that the question you generate is not a repeat of any of the questions that are already being asked.
 Difficulty level of question will be : *insert_level_here*
-Please limit the question to one sentence. The question should be directed to the candidate in the second person. Your answer should be in the form of a valid JSON with only the question.
+Please limit the question to one sentence. The question should be directed to the candidate in the second person. Your answer should be in the form of a valid JSON with one string field named question.
 `;
 
 export async function POST(request: Request) {
@@ -176,7 +176,9 @@ export async function POST(request: Request) {
     context.push({ role: "assistant", content: prevQuestion });
     context.push({ role: "user", content: prevAnswer });
   } else if (queryType == "feedback") {
-    const { question, answer, jobProfile, jobtype, companyName, jobRequirements } = body.prompt;
+    const { questions, jobProfile, jobtype, companyName, jobRequirements } = body.prompt;
+    const question = questions.map((q: { question: string }) => q.question).join("\n");
+    const answer = questions.map((q: { answer: string }) => q.answer).join("\n");
     const systemContext = feedbackContext
       .replace("*insert_question_here*", question)
       .replace("*insert_answer_here*", answer)
@@ -187,7 +189,9 @@ export async function POST(request: Request) {
 
     context.push({ role: "user", content: systemContext });
   } else if (queryType == "generateAnalytics") {
-    const { question, answer, jobProfile, jobtype, companyName, jobRequirements } = body.prompt;
+    const { questions, jobProfile, jobtype, companyName, jobRequirements } = body.prompt;
+    const question = questions.map((q: { question: string }) => q.question).join("\n");
+    const answer = questions.map((q: { answer: string }) => q.answer).join("\n");
     const systemContext = generateAnalytics
       .replace("*insert_question_here*", question)
       .replace("*insert_answer_here*", answer)
@@ -218,6 +222,15 @@ export async function POST(request: Request) {
       .replace("*insert_level_here*", diflevel(level));
 
     context.push({ role: "user", content: systemContext });
+  }
+
+  if (["overall", "feedback", "generateQuestion", "generateAnalytics"].includes(queryType)) {
+    const result = await openai.chat.completions.create({
+      model: "openai/gpt-oss-120b",
+      messages: context,
+      response_format: { type: "json_object" },
+    });
+    return Response.json(JSON.parse(result.choices[0].message.content || ""));
   }
 
   const completion = await openai.chat.completions.create({
