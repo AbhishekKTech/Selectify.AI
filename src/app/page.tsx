@@ -41,11 +41,11 @@ export default async function Home() {
         {/* Clean Footer */}
         <footer className='py-6 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-card transition-colors'>
             <div className='max-w-7xl mx-auto px-8 flex flex-col sm:flex-row justify-between items-center gap-4 text-slate-500 dark:text-slate-400'>
-                <h2 className='text-sm font-medium'>© 2026 Selectify.AI | Developed by Abhishek Sharma</h2>
+                <p className='text-center text-sm font-medium'>© 2026 Selectify.AI | Developed under JSSATE</p>
                 <div className='flex flex-row gap-6 items-center'>
-                  <Link href={'https://github.com/AbhishekKTech'} target="_blank" className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Github size={20}/></Link>
-                  <Link href={'https://www.linkedin.com/in/abhishekktech/'} className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Linkedin size={20}/></Link>
-                  <Link href={'mailto:sharma.abhieee@gmail.com'} className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Mail size={20}/></Link>
+                  <Link aria-label='GitHub' href={'https://github.com/AbhishekKTech'} target="_blank" className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Github size={20}/></Link>
+                  <Link aria-label='LinkedIn' href={'https://www.linkedin.com/in/abhishekktech/'} className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Linkedin size={20}/></Link>
+                  <Link aria-label='Email' href={'mailto:sharma.abhieee@gmail.com'} className='hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors'><Mail size={20}/></Link>
                 </div>
             </div>
         </footer>
