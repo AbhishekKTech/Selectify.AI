@@ -175,7 +175,7 @@ const FeedbackDisplay = ({resultInfo}: Props) => {
                                     <CartesianGrid strokeDasharray="3 3" />
                                     <Tooltip contentStyle={tooltipContentStyle} />
                                     <Area type="monotone" dataKey="points" stroke="#8884d8" fillOpacity={1} fill="url(#colorUv)" />
-                                    <Area type="monotone" dataKey="maxpoints" stroke="#82ca9d" fillOpacity={1} fill="url(#colorPv)" />
+                                    <Area type="monotone" dataKey="maxPoints" stroke="#82ca9d" fillOpacity={1} fill="url(#colorPv)" />
                                   </AreaChart>
                                 </ResponsiveContainer>
                               </div>
@@ -203,7 +203,7 @@ const FeedbackDisplay = ({resultInfo}: Props) => {
                             <div className='flex flex-col gap-4'>
                               <h1 className='text-xl sm:text-3xl font-semibold'>{question.question}</h1>
                               <div className='w-full h-2 bg-gradient-to-br from-violet-500 to-pink-300 rounded-xl'></div>
-                              <p className='text-lg'><span className='font-bold'>{result.name}'s answer :</span> {question.answer}</p>
+                              <p className='text-lg'><span className='font-bold'>Candidate answer</span> {question.answer}</p>
                             </div>
                             <div className='flex flex-col gap-4'>
                               <div className='text-center'>

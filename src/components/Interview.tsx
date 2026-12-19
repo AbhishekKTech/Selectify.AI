@@ -10,7 +10,7 @@ import { Button } from './ui/button';
 import { cn } from '@/lib/utils';
 
 import { Loader2, Mic, MicOff, Video as VideoIcon, VideoOff, PhoneMissed, Bot, Clock, Activity, Signal, CheckCircle2, Disc, StopCircle } from 'lucide-react';
-import { toast } from 'sonner';
+
 
 import * as cocossd from '@tensorflow-models/coco-ssd'
 import '@tensorflow/tfjs-backend-cpu'
@@ -27,7 +27,11 @@ type Props = {
 
 const Interview = ({interviewInfo, hosted = false}: Props) => {
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
-  const [redo, setRedo] = useState(false);
+  const ending = useRef(false);
+  const submitting = useRef(false);
+  const [retry, setRetry] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [audioError, setAudioError] = useState(false);
   const [interviewerTalking, setInterviewerTalking] = useState(false);
   const [questionDisplay, setQuestionDisplay] = useState('');
   const [interviewComplete, setInterviewComplete] = useState(false);
@@ -36,7 +40,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
 
   // UI States for bottom controls
   const [canSubmit, setCanSubmit] = useState(false); 
-  const [isMuted, setIsMuted] = useState(false);
+
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [isScreenRecording, setIsScreenRecording] = useState(false);
   
@@ -61,8 +65,11 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   
   const { complete } = useCompletion({
     api: '/api/generateQues',
+    onError: () => {
+      if (!ending.current) textToSpeech(questions[questionsAnswered]?.question || 'Your interview is complete.');
+    },
     onFinish: (prompt, completion) => {
-      textToSpeech(completion);
+      if (!ending.current) textToSpeech(completion);
     },
   });
 
@@ -82,29 +89,22 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     }
   }, []);
 
-  const parseAudio = async (blob : Blob) => {
+  const parseAudio = async (blob: Blob) => {
+    setTranscribing(true);
     try {
-      const res = await fetch('/api/speechToText', {
-        method: 'POST',
-        body: blob,
-      });
-
-      const result = await res.json();
-      console.log("🎤 Speech-to-Text Result:", result); 
-
-      const newQuestions = questions.slice();
-      newQuestions[questionsAnswered]['answer'] = (result.answer && result.answer.trim() !== "") 
-        ? result.answer 
-        : "The candidate remained silent or audio was unclear.";
-        
-      setQuestions(newQuestions);
-      setQuestionsAnswered(questionsAnswered + 1);
-    } catch (error) {
-      console.error("Audio Parsing Failed:", error);
-      const newQuestions = questions.slice();
-      newQuestions[questionsAnswered]['answer'] = "The candidate remained silent or audio was unclear.";
-      setQuestions(newQuestions);
-      setQuestionsAnswered(questionsAnswered + 1);
+      const res = await fetch('/api/speechToText', { method: 'POST', body: blob });
+      if (!res.ok) throw Error();
+      const { answer } = await res.json();
+      if (!answer?.trim()) throw Error();
+      const next = questions.map((q, i) => i === questionsAnswered ? { ...q, answer } : q);
+      setQuestions(next);
+      if (ending.current) await onSubmit(next);
+      else setQuestionsAnswered(i => i + 1);
+    } catch {
+      ending.current = false;
+      setAudioError(true);
+    } finally {
+      setTranscribing(false);
     }
   };
 
@@ -165,7 +165,10 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     utterance.rate = 0.95; // Slightly slower for natural breathing pauses
     utterance.pitch = 1.05; // Slightly elevated pitch prevents flatness
 
-    utterance.onend = () => {
+    let finished = false;
+    const finishSpeaking = () => {
+      if (ending.current || finished || !ready.current) return;
+      finished = true;
       setInterviewerTalking(false);
       
       if (questionsAnswered < interviewInfo.questions.length) {
@@ -177,6 +180,8 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
       }
     };
 
+    utterance.onend = finishSpeaking;
+    utterance.onerror = finishSpeaking;
     if (ready.current) {
       window.speechSynthesis.speak(utterance);
       setInterviewerTalking(true);
@@ -187,8 +192,11 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
 
   const {
     startRecording: startAudioRec, stopRecording: stopAudioRec, recordingBlob,
-    isRecording,
-  } = useAudioRecorder({ noiseSuppression: true, echoCancellation: true });
+    isRecording, isPaused: isMuted, togglePauseResume, mediaRecorder,
+  } = useAudioRecorder({ noiseSuppression: true, echoCancellation: true }, () => setAudioError(true));
+  useEffect(() => () => {
+    mediaRecorder?.stream.getTracks().forEach(track => track.stop());
+  }, [mediaRecorder]);
 
   useEffect(() => {
     setQuestionDisplay('Hello! I am your AI Interviewer. Welcome to your session.');
@@ -228,12 +236,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   };
 
   useEffect(() => {
-    if (!recordingBlob) return;
-    if (redo) {
-      setRedo(false);
-      handleStartRecording();
-      return;
-    }
+    if (!recordingBlob || submitting.current) return;
     parseAudio(recordingBlob);
   }, [recordingBlob]);
 
@@ -248,11 +251,24 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     return new Promise((resolve) => setTimeout(resolve, time));
   }
 
-  const onSubmit = async () => {
+  const finishEarly = () => {
+    if (transcribing || ending.current) return;
+    ending.current = true;
+    if (isRecording) stopAudioRec();
+    else void onSubmit();
+  };
+
+  const onSubmit = async (responses = questions) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    ending.current = true;
+    setRetry(false);
+    setInterviewComplete(true);
+    stopCapture();
     window.speechSynthesis.cancel(); 
     try {
         setLoading(true);
-        const sanitizedQuestions = questions.map(q => ({
+        const sanitizedQuestions = responses.map(q => ({
           ...q,
           answer: q.answer || "The candidate did not provide an answer.",
         }));
@@ -315,9 +331,15 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
         }));        
         const analyticsData = await response3.json();
 
+        if (typeof overallData.feedback !== "string" ||
+            !Array.isArray(analyticsData.interviewFeedbackAnalyticsRadar) ||
+            analyticsData.interviewFeedbackAnalyticsRadar.length !== 6 ||
+            feedbackData.some(item => !Array.isArray(item.strengths) || !Array.isArray(item.improvements))) {
+          throw Error("Incomplete feedback");
+        }
         const combinedQuestions = sanitizedQuestions.map((question, index) => ({
           ...question,
-          ...feedbackData[index],
+
           strengths: feedbackData[index]?.strengths || [],
           improvements: feedbackData[index]?.improvements || [],
           isAI: true,
@@ -325,8 +347,8 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
 
         const formattedAnalytics = analyticsData.interviewFeedbackAnalyticsRadar?.map((a: any) => ({
           parameter: a.parameter || "General",
-          points: Number(a.points) || 0,
-          maxPoints: Number(a.maxPoints) || 10,
+          points: Math.max(0, Math.min(10, Math.round(Number(a.points) * 10 / (Number(a.maxPoints) || 10)))),
+          maxPoints: 10,
         })) || [];
 
         const response = await fetch(hosted ? '/api/feedbackStoreHosted' : '/api/feedbackStore', {
@@ -346,21 +368,15 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
           }),
         });        
         
-        if (response.ok) {
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          const responseData = await response.json();
-          const results = hosted ? responseData.automated_Results : responseData.results;
-          if (results.id) router.push(`/feedback${hosted ? "Hosted" : ""}?id=${results.id}`);
-        } else {
-           const errorData = await response.json();
-           console.error("Backend Validation Error:", errorData);
-           alert("Error submitting interview data.");
-        }
-      } catch (error) {
-      console.error('Error submitting interview data:', error);
-      alert("Error submitting interview data.");
-    } finally {
-      setLoading(false); 
+        if (!response.ok) throw Error("Save failed");
+        const data = await response.json();
+        const result = hosted ? data.automated_Results : data.results;
+        if (!result?.id) throw Error("Missing result");
+        router.replace("/feedback" + (hosted ? "Hosted" : "") + "?id=" + result.id);
+    } catch {
+      submitting.current = false;
+      setLoading(false);
+      setRetry(true);
     }
   };
 
@@ -369,6 +385,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     ready.current = true;
     if (speech.current !== null) {
       delay(1000).then(() => {
+        if (!ready.current || ending.current) return;
         window.speechSynthesis.speak(speech.current);
         setInterviewerTalking(true);
       });
@@ -378,17 +395,46 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   const webcamRef = useRef<Webcam>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [model, setModel] = useState<ObjectDetection>();
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const capture = useRef<MediaRecorder | null>(null);
 
-  useEffect(()=>{
-    if(webcamRef && webcamRef.current){
-      const stream = (webcamRef.current.video as any).captureStream();
-      if(stream){
-        mediaRecorderRef.current = new MediaRecorder(stream);
-        mediaRecorderRef.current.ondataavailable = (event) => {};
-      }
+  function stopCapture() {
+    const recorder = capture.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    recorder?.stream.getTracks().forEach(track => track.stop());
+    capture.current = null;
+    setIsScreenRecording(false);
+  }
+
+  async function toggleCapture() {
+    if (capture.current) return stopCapture();
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const recorder = new MediaRecorder(stream);
+      capture.current = recorder;
+      recorder.ondataavailable = ({ data }) => {
+        if (!data.size) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download = data.type.includes("mp4") ? "interview.mp4" : "interview.webm";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      };
+      stream.getVideoTracks()[0].onended = stopCapture;
+      recorder.start();
+      setIsScreenRecording(true);
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      stopCapture();
+      if (!(error instanceof DOMException && error.name === "NotAllowedError")) alert("Screen recording unavailable.");
     }
-  },[])
+  }
+
+  useEffect(() => () => {
+    ready.current = false;
+    capture.current?.stream.getTracks().forEach(track => track.stop());
+    window.speechSynthesis?.cancel();
+  }, []);
 
   useEffect(()=>{
     initModel();
@@ -417,9 +463,8 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   },[webcamRef.current, model, isVideoOff])
 
   function handleStartRecording(){
-    if (!isMuted) {
-      startAudioRec();
-    }
+    setAudioError(false);
+    startAudioRec();
   }
 
   return (
@@ -538,7 +583,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                         isRecording ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400" : "text-slate-500 bg-slate-100 dark:bg-slate-800"
                       )}>
                         <div className={cn("w-1.5 h-1.5 rounded-full", isRecording ? "bg-emerald-500 animate-pulse" : "bg-slate-400")}></div>
-                        {isRecording ? "Recording" : "Ready"}
+                        {isMuted ? "Muted" : isRecording ? "Recording" : "Ready"}
                       </span>
                     </div>
                     <Signal className={cn("w-5 h-5 transition-colors duration-300", isRecording ? "text-emerald-500" : "text-slate-400")} />
@@ -585,10 +630,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                   <Button 
                     variant="outline"
                     className='h-11 px-5 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30 rounded-lg font-bold transition-all flex gap-2' 
-                    onClick={() => {
-                        stopAudioRec();
-                        onSubmit();
-                    }} 
+                    onClick={finishEarly} disabled={transcribing || retry}
                     type='button'
                   >
                     <PhoneMissed className="w-4 h-4" />
@@ -601,7 +643,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                   <Button 
                     variant={isMuted ? "destructive" : "secondary"} 
                     className={cn("rounded-xl flex flex-col gap-1 h-auto py-2.5 px-5 w-16 sm:w-20 transition-all", !isMuted && "bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700")}
-                    onClick={() => setIsMuted(!isMuted)}
+                    disabled={!isRecording} onClick={togglePauseResume}
                   >
                     {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                     <span className="text-[10px] font-semibold">{isMuted ? 'Unmute' : 'Mute'}</span>
@@ -619,23 +661,23 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                   <Button 
                     variant={isScreenRecording ? "destructive" : "secondary"} 
                     className={cn("rounded-xl flex flex-col gap-1 h-auto py-2.5 px-5 w-16 sm:w-20 transition-all", !isScreenRecording && "bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700")}
-                    onClick={() => setIsScreenRecording(!isScreenRecording)}
+                    onClick={toggleCapture} title="Save a silent screen recording locally"
                   >
                     {isScreenRecording ? <StopCircle className="w-4 h-4" /> : <Disc className="w-4 h-4" />}
-                    <span className="text-[10px] font-semibold">Record</span>
+                    <span className="text-[10px] font-semibold">{isScreenRecording ? "Stop" : "Screen"}</span>
                   </Button>
                 </div>
 
+                {audioError && <Button onClick={handleStartRecording}>Check mic and record again</Button>}
+                {retry && <Button onClick={() => onSubmit()}>Retry saving interview</Button>}
+                {transcribing && <span role="status">Transcribing…</span>}
                 {/* Right: Actions (Submit Answer) */}
                 <div className="flex w-full md:w-1/3 justify-end gap-3">
                   {/* Mobile End Early Fallback */}
                   <Button 
                     variant="outline"
                     className='md:hidden h-11 px-4 border-rose-200 text-rose-600 hover:bg-rose-50 rounded-lg font-bold flex gap-2' 
-                    onClick={() => {
-                        stopAudioRec();
-                        onSubmit();
-                    }} 
+                    onClick={finishEarly} disabled={transcribing || retry}
                     type='button'
                   >
                     <PhoneMissed className="w-4 h-4" />
@@ -651,10 +693,11 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                     onClick={() => {
                        if (!canSubmit) return;
                        
-                       // Simply stop the audio, let the pipeline handle the final AI speech naturally
+                       setCanSubmit(false);
+                       setTranscribing(true);
                        stopAudioRec();
                     }} 
-                    disabled={!canSubmit}
+                    disabled={!canSubmit || transcribing || retry}
                     type='button'
                   >
                     <CheckCircle2 className="w-4 h-4" />

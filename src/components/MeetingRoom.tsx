@@ -16,7 +16,10 @@ export default function MeetingRoom({ roomId, userName, isRecruiter }: MeetingRo
   const [copied, setCopied] = useState(false);
 
   const copyToClipboard = () => {
-    navigator.clipboard.writeText(roomId);
+    navigator.clipboard.writeText(roomId).catch(() => {
+      setCopied(false);
+      window.prompt("Copy this meeting ID", roomId);
+    });
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
@@ -24,8 +27,6 @@ export default function MeetingRoom({ roomId, userName, isRecruiter }: MeetingRo
   return (
     <div className="flex flex-col h-full w-full bg-slate-950">
       
-      {/* Only show the Copy ID Header to Recruiters */}
-      {isRecruiter && (
         <div className="bg-slate-900 border-b border-slate-800 p-4 flex justify-between items-center z-10 text-white shadow-md">
           <div className="flex items-center gap-3">
             <div className="bg-rose-500 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-semibold animate-pulse">
@@ -48,7 +49,6 @@ export default function MeetingRoom({ roomId, userName, isRecruiter }: MeetingRo
             </Button>
           </div>
         </div>
-      )}
 
       {/* Jitsi Video Area */}
       <div className="flex-1 relative">
@@ -56,16 +56,16 @@ export default function MeetingRoom({ roomId, userName, isRecruiter }: MeetingRo
           domain="meet.jit.si"
           roomName={`SelectifyAI-Live-${roomId}`}
           configOverwrite={{
-            startWithAudioMuted: false,
-            startWithVideoMuted: false,
-            prejoinPageEnabled: false,
+            startWithAudioMuted: true,
+            startWithVideoMuted: true,
+            prejoinPageEnabled: true,
           }}
           interfaceConfigOverwrite={{
             DISABLE_JOIN_LEAVE_NOTIFICATIONS: true,
           }}
           userInfo={{
             displayName: userName,
-            email: "guest@selectify.ai" // Added to satisfy TypeScript
+            email: ""
           }}
           onApiReady={(externalApi) => {
             externalApi.addListener('readyToClose', () => {

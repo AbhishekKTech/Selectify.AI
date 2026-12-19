@@ -23,6 +23,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ answer: transcription.text });
   } catch (error) {
     console.error("Speech to Text Error:", error);
-    return NextResponse.json({ answer: "" }); // Fallback taaki system crash na ho
+    return NextResponse.json({ error: "Transcription failed" }, { status: 502 });
   }
 }
