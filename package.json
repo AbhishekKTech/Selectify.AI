@@ -51,7 +51,7 @@
     "nodemailer": "^10.6.8",
     "openai": "^4.24.1",
     "pdfjs-dist": "^4.10.38",
-    "pdfkit": "^0.21.0",
+    "pdfkit": "0.17.2",
     "prettier": "^3.1.1",
     "prettier-plugin-tailwindcss": "^0.5.10",
     "react": "^18",
