@@ -1,238 +1,286 @@
-"use client"
-import React, { useState } from 'react'
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useUser } from "@clerk/nextjs";
+import Link from "next/link";
 import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  CarouselNext,
-  CarouselPrevious,
-} from "@/components/ui/carousel"
-import { Card, CardContent } from './ui/card'
+  ArrowLeft,
+  CheckCircle2,
+  ChevronDown,
+  Download,
+  Mail,
+  Target,
+} from "lucide-react";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-  Legend,
-  Tooltip,
-  AreaChart,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Area,
-  ResponsiveContainer
-} from 'recharts';
-import { Button } from './ui/button';
-import { Divide, Shield, Sword } from 'lucide-react';
-import { cn } from '@/lib/utils';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "./ui/dialog";
+import type { Report } from "@/lib/report";
+import { score } from "@/lib/score";
 
-type FeedbackListProps = {
-  title: string;
-  feedbackList: { feedbackHeading: string; feedback: string }[];
-};
-
-const FeedbackList = ({ title, feedbackList }: FeedbackListProps) => (
-  <Card>
-    <CardContent className="flex items-center justify-center p-6">
-      <div className='flex flex-col gap-4'>
-        <h1 className='text-2xl font-semibold'>{title}</h1>
-        <div className='w-full h-2 bg-gradient-to-br from-violet-500 to-pink-300 rounded-xl'></div>
-        <ul className="text-start">
-          {feedbackList.map((item, index) => (
-            <li className='mb-2' key={index}>
-              <strong>{item.feedbackHeading}</strong>: {item.feedback}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </CardContent>
-  </Card>
-);
-
-type Props = {
-  resultInfo: {
-    id: string,
-    name: string,
-    jobProfile: string,
-    jobtype: string,
-    companyName: string,
-    jobRequirements: string,
-    level: string,
-    questions: {
-      id: string,
-      question: string,
-      answer: string,
-      isAI: boolean,
-      strengths: {
-        id: string,
-        feedbackHeading: string,
-        feedback: string,
-      }[],
-      improvements: {
-        id: string,
-        feedbackHeading: string,
-        feedback: string,
-      }[],
-    }[],
-    overview: string,
-    analytics: {
-      id: string,
-      parameter: string,
-      points: number,
-      maxPoints: number,
-    }[],
-  };
-};
-
-const FeedbackDisplay = ({resultInfo}: Props) => {
-  const result = resultInfo;
-  const simplifiedAnalytics = result.analytics.map(({ parameter, points, maxPoints }) => ({
-    parameter,
-    points,
-    maxPoints,
-  }));
-  const parameterList = result.analytics.map(({ parameter, points, maxPoints }) => (
-    <li className='font-semibold' key={parameter}>
-      {parameter}: <span className='font-normal'>{points}/{maxPoints}</span>
-    </li>
-  ));
-  const tooltipContentStyle = {
-    color: 'black', 
-    backgroundColor: 'white', 
-    border: '1px solid #ccc', 
-    borderRadius: '10px' 
-  };
-
-  const overviewList = result.overview.split('.');
-
-  const overviewItems = overviewList.map((item, index) => (
-    <li key={index} className={`text-start ml-6 mb-2 ${index === overviewList.length - 1 ? '' : 'list-disc'}`}>
-      {item.trim()}{index === overviewList.length - 1 ? '' : '.'}
-    </li>
-  ));
-
-  const [showStrengths, setShowStrengths] = useState(true);
-
-  const toggleFeedback = () => {
-    setShowStrengths((prev) => !prev);
-  };
-
-  const feedbackList = showStrengths
-    ? resultInfo.questions.map((question) => question.strengths)
-    : resultInfo.questions.map((question) => question.improvements);
+function ReportActions({
+  id,
+  hosted,
+  owner,
+}: {
+  id: string;
+  hosted: boolean;
+  owner: boolean;
+}) {
+  const { user } = useUser();
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = String(new FormData(event.currentTarget).get("email")).trim();
+    setPending(true);
+    setStatus("");
+    try {
+      const res = await fetch("/api/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, hosted, email }),
+      });
+      const data = await res.json();
+      setStatus(
+        res.ok && data.sent
+          ? "Report sent to " + email
+          : data.error || "Could not send. Please retry.",
+      );
+    } catch {
+      setStatus(
+        "Could not confirm delivery. Check your inbox before retrying.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
-    <div className='flex p-4 relative overflow-hidden antialiased min-h-screen flex-col items-center justify-center pt-28'>
-      <div className='flex items-center min-h-screen max-w-7xl w-full flex-col gap-4 p-0'>
-        <div className='w-full  flex justify-center'>
-          <Carousel className="w-full  h-full max-w-6xl">
-            <CarouselContent>
-                <CarouselItem>
-                  <div className="p-1">
-                    <Card className=''>
-                      <CardContent className="flex flex-col h-full gap-4 lg:aspect-video items-start justify-start p-6">
-                        <h1 className="text-2xl sm:text-4xl font-semibold">
-                          Overview Of Interview
-                        </h1>
-                        <div className='flex flex-col md:flex-row p-0'>
-                          <div className='flex flex-col'>
-                            <div className='flex-1 flex flex-col'>
-                              <div className='flex p-4 rounded-lg justify-center shadow-md shadow-black mb-6 items-center gap-2 sm:gap-8 pb-6 pt-4 flex-col sm:flex-row sm:justify-start'>
-                                <div>
-                                  <ResponsiveContainer className={''} width={200} aspect={1}>
-                                    <RadarChart outerRadius={90} data={simplifiedAnalytics}>
-                                      <PolarGrid />
-                                      <PolarAngleAxis dataKey="parameter" tick={false} />
-                                      <PolarRadiusAxis angle={30} domain={[0, 150]} />
-                                      <Radar name={result.name} dataKey="points" stroke="#8884d8" fill="#8884d8" fillOpacity={0.6} />
-                                      <Tooltip contentStyle={tooltipContentStyle}/>
-                                    </RadarChart>
-                                  </ResponsiveContainer>
-                                </div>
-                                <div className='p-4 pt-0 rounded-lg shadow-md shadow-black'>
-                                  <ul className='flex mt-4 gap-2 justify-between flex-row flex-wrap px-4'>
-                                    {parameterList}
-                                  </ul>
-                                </div>
-                              </div>
-                              <div className={cn('p-4 mb-6 rounded-lg shadow-md shadow-black pt-8 pl-0 hidden lg:block')}>
-                                <ResponsiveContainer width="100%" aspect={4}>
-                                  <AreaChart width={1050} height={250} data={simplifiedAnalytics}
-                                    margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                                    <defs>
-                                      <linearGradient id="colorUv" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#8884d8" stopOpacity={0.8}/>
-                                        <stop offset="95%" stopColor="#8884d8" stopOpacity={0}/>
-                                      </linearGradient>
-                                      <linearGradient id="colorPv" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#82ca9d" stopOpacity={0.8}/>
-                                        <stop offset="95%" stopColor="#82ca9d" stopOpacity={0}/>
-                                      </linearGradient>
-                                    </defs>
-                                    <XAxis dataKey="parameter" />
-                                    <YAxis />
-                                    <CartesianGrid strokeDasharray="3 3" />
-                                    <Tooltip contentStyle={tooltipContentStyle} />
-                                    <Area type="monotone" dataKey="points" stroke="#8884d8" fillOpacity={1} fill="url(#colorUv)" />
-                                    <Area type="monotone" dataKey="maxPoints" stroke="#82ca9d" fillOpacity={1} fill="url(#colorPv)" />
-                                  </AreaChart>
-                                </ResponsiveContainer>
-                              </div>
-                            </div>
-                            <div className='text-lg flex flex-col gap-4 flex-1 pt-4'>
-                              <p className='text-2xl sm:text-4xl font-semibold text-start'>Remark by AI</p>
-                              <ul className="text-start">
-                                {overviewItems}
-                              </ul>
-                            </div>    
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-                </CarouselItem>
-                {result.questions.map((question, index) => (
-                <CarouselItem key={question.id}>
-                  <div className="p-1">
-                    <Card>
-                      <CardContent className="flex items-center justify-center p-6">
-                        <div className='flex flex-col gap-4'>
-                          <h1 className="text-2xl sm:text-4xl font-semibold">Feedback For Ques. {index + 1}</h1>
-                          <div className='flex flex-col sm:flex-row gap-12'>
-                            <div className='flex flex-col gap-4'>
-                              <h1 className='text-xl sm:text-3xl font-semibold'>{question.question}</h1>
-                              <div className='w-full h-2 bg-gradient-to-br from-violet-500 to-pink-300 rounded-xl'></div>
-                              <p className='text-lg'><span className='font-bold'>Candidate answer</span> {question.answer}</p>
-                            </div>
-                            <div className='flex flex-col gap-4'>
-                              <div className='text-center'>
-                              <Button className='p-4 shadow-md shadow-black border-none bg-gradient-to-br from-violet-500 to-violet-300 text-white rounded-xl' onClick={toggleFeedback}>
-                                {showStrengths ? 
-                                <div className='flex m-2 flex-row items-center text-base gap-2'><Shield/> Show Improvements</div> : <div className='flex m-2 flex-row items-center text-base gap-2'><Sword/> Show Strengths</div>}
-                              </Button>
-                              </div>
-                              {showStrengths ? (
-                                <FeedbackList title="Strengths" feedbackList={question.strengths} />
-                              ) : (
-                                <FeedbackList title="Improvements" feedbackList={question.improvements} />
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-                </CarouselItem>
-              ))}
-            </CarouselContent>
-            <CarouselPrevious />
-            <CarouselNext />
-          </Carousel>
-        </div>
-      </div>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" asChild>
+        <a href={"/api/report?id=" + id + "&hosted=" + hosted}>
+          <Download size={16} className="mr-2" />
+          Download PDF
+        </a>
+      </Button>
+      {owner && (
+        <Dialog onOpenChange={() => setStatus("")}>
+          <DialogTrigger asChild>
+            <Button className="bg-indigo-600 text-white hover:bg-indigo-700">
+              <Mail size={16} className="mr-2" />
+              Email report
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Email your interview report</DialogTitle>
+              <DialogDescription>
+                The attached PDF includes your scores, full answers and
+                feedback. Check the address before sending.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={send} className="space-y-3">
+              <label htmlFor="recipient" className="text-sm font-medium">
+                Recipient email
+              </label>
+              <Input
+                id="recipient"
+                name="email"
+                type="email"
+                required
+                maxLength={254}
+                defaultValue={user?.primaryEmailAddress?.emailAddress}
+                disabled={pending}
+                onChange={() => setStatus("")}
+              />
+              <p role="status" className="break-words text-sm">
+                {status}
+              </p>
+              <Button
+                disabled={pending}
+                className="w-full bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                {pending ? "Sending…" : "Send PDF report"}
+              </Button>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
-  )
+  );
 }
 
-export default FeedbackDisplay
+const panel = "rounded-2xl border bg-card shadow-sm";
+export default function FeedbackDisplay({
+  report,
+  hosted,
+  owner,
+}: {
+  report: Report;
+  hosted: boolean;
+  owner: boolean;
+}) {
+  const average = score(report.analytics);
+  const date = new Date(report.createdAt).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 [overflow-wrap:anywhere] sm:px-8">
+      <Link
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+        href={owner ? "/dashboard" : "/rankedAssessments"}
+      >
+        <ArrowLeft size={16} />
+        Back to {owner ? "dashboard" : "rankings"}
+      </Link>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">
+            {hosted ? "Hosted" : "Practice"} interview report
+          </p>
+          <h1 className="text-3xl font-bold tracking-tight">
+            {report.jobProfile}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {report.companyName} · {report.jobtype} · {date}
+          </p>
+        </div>
+        <ReportActions id={report.id} hosted={hosted} owner={owner} />
+      </header>
+      <section className="grid gap-4 md:grid-cols-[1fr_2.4fr]">
+        <div className="flex flex-col justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-950 p-7 text-white">
+          <h2 className="font-medium text-indigo-100">Overall score</h2>
+          <p className="my-4 text-5xl font-bold tabular-nums">
+            {average ?? "—"}
+            <span className="text-xl font-normal text-indigo-200"> / 10</span>
+          </p>
+          <p className="text-sm text-indigo-100">
+            {average
+              ? "Average across " + report.analytics.length + " skills"
+              : "No scores available"}
+          </p>
+        </div>
+        <div className={panel + " p-6"}>
+          <h2 className="mb-4 text-lg font-semibold">Skill breakdown</h2>
+          <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {report.analytics.map((a) => (
+              <div key={a.id}>
+                <div className="mb-2 flex justify-between gap-2 text-sm">
+                  <span>{a.parameter}</span>
+                  <strong>
+                    {a.points}/{a.maxPoints}
+                  </strong>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-indigo-500"
+                    style={{
+                      width:
+                        Math.min(100, (100 * a.points) / (a.maxPoints || 1)) +
+                        "%",
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+            {!report.analytics.length && <p>No skill scores recorded.</p>}
+          </div>
+        </div>
+      </section>
+      <section className={panel + " p-6"}>
+        <h2 className="mb-3 text-lg font-semibold">Interview summary</h2>
+        <p className="whitespace-pre-line text-sm leading-7 text-slate-700 dark:text-slate-200">
+          {report.overview}
+        </p>
+      </section>
+      <h2 className="pt-2 text-xl font-semibold">
+        Question review{" "}
+        <span className="text-sm font-normal text-muted-foreground">
+          ({report.questions.length})
+        </span>
+      </h2>
+      {report.questions.map((q, i) => (
+        <details key={q.id} open={i === 0} className={panel + " group"}>
+          <summary className="flex cursor-pointer list-none items-center gap-4 p-5">
+            <span className="rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700">
+              Q{i + 1}
+            </span>
+            <span className="flex-1 font-semibold">{q.question}</span>
+            <ChevronDown className="shrink-0 group-open:rotate-180" size={18} />
+          </summary>
+          <div className="space-y-5 border-t p-5">
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-muted-foreground">
+                {owner ? "Your answer" : "Candidate answer"}
+              </h3>
+              <p className="whitespace-pre-wrap text-sm leading-6">
+                {q.answer}
+              </p>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {[true, false].map((positive) => {
+                const items = positive ? q.strengths : q.improvements;
+                return (
+                  <section
+                    key={String(positive)}
+                    className={
+                      positive
+                        ? "rounded-xl bg-emerald-500/10 p-5"
+                        : "rounded-xl bg-amber-500/10 p-5"
+                    }
+                  >
+                    <h3 className="flex items-center gap-2 font-semibold">
+                      {positive ? (
+                        <>
+                          <CheckCircle2
+                            size={18}
+                            className="text-emerald-600"
+                          />
+                          Strengths
+                        </>
+                      ) : (
+                        <>
+                          <Target size={18} className="text-amber-600" />
+                          What to improve
+                        </>
+                      )}
+                    </h3>
+                    {items.map((item) => (
+                      <div key={item.id} className="mt-4 text-sm leading-6">
+                        <strong>{item.feedbackHeading}</strong>
+                        <p>{item.feedback}</p>
+                      </div>
+                    ))}
+                    {!items.length && (
+                      <p className="mt-3 text-sm">
+                        {positive
+                          ? "This answer didn’t show a specific strength."
+                          : "No improvements were recorded for this answer."}
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        </details>
+      ))}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t py-5">
+        <p className="text-sm text-muted-foreground">
+          AI-generated feedback · Selectify.AI
+        </p>
+        <ReportActions id={report.id} hosted={hosted} owner={owner} />
+      </div>
+    </main>
+  );
+}

@@ -1,33 +1,23 @@
 import { auth } from "@clerk/nextjs";
 import { notFound } from "next/navigation";
-import React from 'react'
-import prisma from "@/lib/db";
-import FeedbackDisplay from '@/components/FeedbackDisplay';
+import { getReport } from "@/lib/report";
+import FeedbackDisplay from "@/components/FeedbackDisplay";
 
-type Props = {}
-
-export default async function Feedback ({searchParams}:{
-  searchParams:{
-    id: string;
-  }
-}){
-  const {id} = searchParams;
+export default async function Feedback({
+  searchParams,
+}: {
+  searchParams: { id: string };
+}) {
   const { userId } = auth();
-  if (!userId || typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) notFound();
-  const resultInfo = await prisma.result.findFirst({
-    where: { id, userId },
-    include: {
-      questions: {
-        include: {
-          strengths: true,
-          improvements: true,
-        },
-      },
-      analytics: true,
-    },
-  });
-  if (!resultInfo) notFound();
+  if (!userId) notFound();
+  const hosted = false;
+  const report = await getReport(searchParams.id, hosted, userId);
+  if (!report) notFound();
   return (
-    <div><FeedbackDisplay resultInfo={resultInfo}/></div>
-  )
+    <FeedbackDisplay
+      report={report}
+      hosted={hosted}
+      owner={report.userId === userId}
+    />
+  );
 }

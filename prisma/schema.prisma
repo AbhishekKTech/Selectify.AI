@@ -131,3 +131,9 @@ model Improvement {
   question   Question? @relation(fields: [questionId], references: [id])
   questionId String?   @db.ObjectId
 }
+
+model ReportQuota {
+  id    String @id @map("_id")
+  hour  Int
+  count Int
+}
