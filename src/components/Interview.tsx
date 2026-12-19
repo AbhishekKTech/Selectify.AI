@@ -2,7 +2,7 @@
 import React from 'react'
 import { useEffect, useContext, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCompletion } from 'ai/react';
+import { loadVoice } from '@/lib/interview-turn';
 import { useAudioRecorder } from 'react-audio-voice-recorder';
 import { Assess } from '@prisma/client'
 import { DialogHeader, Dialog, DialogContent, DialogTitle, DialogFooter, DialogClose } from './ui/dialog';
@@ -44,12 +44,14 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [isScreenRecording, setIsScreenRecording] = useState(false);
   
-  // Store loaded voices
-  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
-
   const router = useRouter();
-  const speech = useRef<any | null>(null);
   const ready = useRef(false);
+  const voice = useRef<SpeechSynthesisVoice>();
+  const activeSpeech = useRef<SpeechSynthesisUtterance | null>(null);
+  const history = useRef<{ question: string; answer: string; reaction: string }[]>([]);
+  const [followUp, setFollowUp] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [speechError, setSpeechError] = useState(false);
 
   const [loading, setLoading] = useState(false);
 
@@ -63,31 +65,35 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     }))
   );
   
-  const { complete } = useCompletion({
-    api: '/api/generateQues',
-    onError: () => {
-      if (!ending.current) textToSpeech(questions[questionsAnswered]?.question || 'Your interview is complete.');
-    },
-    onFinish: (prompt, completion) => {
-      if (!ending.current) textToSpeech(completion);
-    },
-  });
-
-  // PRE-LOAD HIGH QUALITY VOICES
-  useEffect(() => {
-    const fetchVoices = () => {
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        const voices = window.speechSynthesis.getVoices();
-        if (voices.length > 0) {
-          setAvailableVoices(voices);
-        }
-      }
-    };
-    fetchVoices();
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.onvoiceschanged = fetchVoices;
+  function speak(text: string, done: () => void) {
+    if (!ready.current || ending.current) return;
+    setQuestionDisplay(text);
+    setSpeechError(false);
+    const synth = window.speechSynthesis;
+    if (!synth || !voice.current) {
+      setSpeechError(true);
+      done();
+      return;
     }
-  }, []);
+    activeSpeech.current = null;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.voice = voice.current;
+    utterance.lang = voice.current.lang;
+    utterance.rate = 0.97;
+    activeSpeech.current = utterance;
+    const finish = (failed: boolean) => {
+      if (activeSpeech.current !== utterance || !ready.current || ending.current) return;
+      activeSpeech.current = null;
+      setInterviewerTalking(false);
+      setSpeechError(failed);
+      done();
+    };
+    utterance.onend = () => finish(false);
+    utterance.onerror = () => finish(true);
+    setInterviewerTalking(true);
+    synth.speak(utterance);
+  }
 
   const parseAudio = async (blob: Blob) => {
     setTranscribing(true);
@@ -96,97 +102,56 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
       if (!res.ok) throw Error();
       const { answer } = await res.json();
       if (!answer?.trim()) throw Error();
-      const next = questions.map((q, i) => i === questionsAnswered ? { ...q, answer } : q);
+      const current = questions[questionsAnswered];
+      const question = followUp || current.question;
+      const combined = followUp ? current.answer + "\nFollow-up: " + followUp + "\nAnswer: " + answer.trim() : answer.trim();
+      const next = questions.map((q, i) => i === questionsAnswered ? { ...q, answer: combined } : q);
       setQuestions(next);
-      if (ending.current) await onSubmit(next);
-      else setQuestionsAnswered(i => i + 1);
+      if (ending.current) {
+        await onSubmit(next);
+        return;
+      }
+      if (!ready.current) return;
+      setThinking(true);
+      setTranscribing(false);
+      let turn = { reaction: "", followUp: "" };
+      try {
+        const response = await fetch("/api/generateQues", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(18000),
+          body: JSON.stringify({ prompt: {
+            queryType: "conversation", jobProfile: interviewInfo.jobProfile,
+            history: history.current.slice(-4), question, answer, allowFollowUp: !followUp,
+          } }),
+        });
+        if (!response.ok) throw Error();
+        turn = await response.json();
+      } catch {
+        turn.reaction = "I heard your response, but I couldn’t generate feedback for this turn.";
+      } finally {
+        setThinking(false);
+      }
+      if (!ready.current || ending.current) return;
+      history.current.push({ question, answer, reaction: turn.reaction });
+      if (turn.followUp && !followUp) {
+        setFollowUp(turn.followUp);
+        speak(turn.reaction + " " + turn.followUp, handleStartRecording);
+        return;
+      }
+      setFollowUp("");
+      const index = questionsAnswered + 1;
+      setQuestionsAnswered(index);
+      if (index < next.length) {
+        speak(turn.reaction + " " + next[index].question, handleStartRecording);
+      } else {
+        speak(turn.reaction + " That wraps up our interview. I’ll prepare your report now.", () => onSubmit(next));
+      }
     } catch {
       ending.current = false;
       setAudioError(true);
     } finally {
       setTranscribing(false);
-    }
-  };
-
-  const askQuestion = () => {
-    let requestBody: any = {};
-    if (questionsAnswered == 0) {
-      requestBody = {
-        queryType: 'firstMessage',
-        jobProfile: interviewInfo.jobProfile,
-        companyName: interviewInfo.companyName,
-        name: interviewInfo.name,
-        question: questions[0].question,
-      };
-    } else if (questionsAnswered < interviewInfo.questions.length) {
-      requestBody = {
-        queryType: 'subsequentMessage',
-        jobProfile: interviewInfo.jobProfile,
-        companyName: interviewInfo.companyName,
-        name: interviewInfo.name,
-        question: questions[questionsAnswered].question,
-        prevQuestion: questions[questionsAnswered - 1].question,
-        prevAnswer: questions[questionsAnswered - 1].answer,
-      };
-    } else {
-      requestBody = {
-        queryType: 'lastMessage',
-        jobProfile: interviewInfo.jobProfile,
-        companyName: interviewInfo.companyName,
-        name: interviewInfo.name,
-        prevQuestion: questions[questionsAnswered - 1].question,
-        prevAnswer: questions[questionsAnswered - 1].answer,
-      };
-    }
-    complete(requestBody);
-  };
-
-  const textToSpeech = async (input: string) => {
-    const utterance = new SpeechSynthesisUtterance(input);
-    
-    // SMART VOICE SELECTION (Indian Female / Best Available)
-    const voices = window.speechSynthesis.getVoices();
-    
-    // Prioritize Microsoft Neerja (Edge), Google Indian Female (Chrome), or UK Female as fallback
-    let premiumVoice = 
-      voices.find(v => v.name.includes('Microsoft Neerja Online')) ||
-      voices.find(v => v.name.includes('Google') && v.lang.includes('en-IN')) ||
-      voices.find(v => v.name.includes('Google UK English Female')) ||
-      voices.find(v => v.lang === 'en-IN' && v.name.includes('Female')) ||
-      voices.find(v => v.lang === 'en-IN') ||
-      voices.find(v => v.name.includes('Female')) ||
-      voices[0];
-
-    if (premiumVoice) {
-      utterance.voice = premiumVoice;
-    }
-
-    // Tweak properties for human-like pacing
-    utterance.rate = 0.95; // Slightly slower for natural breathing pauses
-    utterance.pitch = 1.05; // Slightly elevated pitch prevents flatness
-
-    let finished = false;
-    const finishSpeaking = () => {
-      if (ending.current || finished || !ready.current) return;
-      finished = true;
-      setInterviewerTalking(false);
-      
-      if (questionsAnswered < interviewInfo.questions.length) {
-        handleStartRecording();
-        setQuestionDisplay(questions[questionsAnswered].question);
-      } else {
-        setInterviewComplete(true);
-        onSubmit(); 
-      }
-    };
-
-    utterance.onend = finishSpeaking;
-    utterance.onerror = finishSpeaking;
-    if (ready.current) {
-      window.speechSynthesis.speak(utterance);
-      setInterviewerTalking(true);
-    } else {
-      speech.current = utterance;
     }
   };
 
@@ -199,7 +164,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   }, [mediaRecorder]);
 
   useEffect(() => {
-    setQuestionDisplay('Hello! I am your AI Interviewer. Welcome to your session.');
+    setQuestionDisplay('Preparing your interview…');
   }, []);
 
   // Timer Effect
@@ -240,17 +205,6 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     parseAudio(recordingBlob);
   }, [recordingBlob]);
 
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      askQuestion();
-    }, 1000); 
-    return () => clearTimeout(timeoutId); 
-  }, [questionsAnswered]);
-  
-  function delay(time : number) {
-    return new Promise((resolve) => setTimeout(resolve, time));
-  }
-
   const finishEarly = () => {
     if (transcribing || ending.current) return;
     ending.current = true;
@@ -265,7 +219,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     setRetry(false);
     setInterviewComplete(true);
     stopCapture();
-    window.speechSynthesis.cancel(); 
+    window.speechSynthesis?.cancel();
     try {
         setLoading(true);
         const sanitizedQuestions = responses.map(q => ({
@@ -380,16 +334,12 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     }
   };
 
-  const closeModal = () => {
-    setModalOpen(false);
+  const closeModal = async () => {
+    if (ready.current) return;
     ready.current = true;
-    if (speech.current !== null) {
-      delay(1000).then(() => {
-        if (!ready.current || ending.current) return;
-        window.speechSynthesis.speak(speech.current);
-        setInterviewerTalking(true);
-      });
-    }
+    setModalOpen(false);
+    if (window.speechSynthesis) voice.current = await loadVoice(window.speechSynthesis);
+    speak("Hi, I’m Selectify’s AI interviewer for the " + interviewInfo.jobProfile + " role. " + questions[0].question, handleStartRecording);
   };
 
   const webcamRef = useRef<Webcam>(null);
@@ -432,6 +382,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
 
   useEffect(() => () => {
     ready.current = false;
+    activeSpeech.current = null;
     capture.current?.stream.getTracks().forEach(track => track.stop());
     window.speechSynthesis?.cancel();
   }, []);
@@ -555,12 +506,12 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                        <span className={cn(
                          "text-[10px] font-bold uppercase tracking-wider mb-1 transition-colors duration-300",
                          interviewerTalking ? "text-indigo-500" : "text-slate-400"
-                       )}>AI Interviewer</span>
+                       )}>{speechError ? "Voice unavailable · Read below" : followUp ? "Follow-up" : "AI Interviewer"}</span>
                        <p className={cn(
-                         "text-sm font-medium leading-tight max-h-[70px] overflow-y-auto transition-colors duration-300",
+                         "text-sm font-medium leading-tight max-h-[130px] overflow-y-auto transition-colors duration-300",
                          interviewerTalking ? "text-indigo-700 dark:text-indigo-300" : "text-slate-800 dark:text-slate-200"
                        )}>
-                         {questionDisplay}
+                         {thinking ? "Considering your answer…" : questionDisplay}
                        </p>
                      </div>
                   </div>
@@ -701,7 +652,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                     type='button'
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    {questionsAnswered === interviewInfo.questions.length - 1 ? 'Final Answer & Finish' : 'Submit Answer'}
+                    Submit Answer
                   </Button>
                 </div>
               </div>
