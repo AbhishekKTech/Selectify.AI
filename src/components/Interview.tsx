@@ -2,7 +2,7 @@
 import React from 'react'
 import { useEffect, useContext, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { loadVoice } from '@/lib/interview-turn';
+import { createInterviewSpeaker } from '@/lib/interview-turn';
 import { useAudioRecorder } from 'react-audio-voice-recorder';
 import { Assess } from '@prisma/client'
 import { DialogHeader, Dialog, DialogContent, DialogTitle, DialogFooter, DialogClose } from './ui/dialog';
@@ -47,8 +47,8 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
   
   const router = useRouter();
   const ready = useRef(false);
-  const voice = useRef<SpeechSynthesisVoice>();
-  const activeSpeech = useRef<SpeechSynthesisUtterance | null>(null);
+  const speaker = useRef<ReturnType<typeof createInterviewSpeaker>>();
+  const [voicePrompt, setVoicePrompt] = useState(false);
   const history = useRef<{ question: string; answer: string; reaction: string }[]>([]);
   const [followUp, setFollowUp] = useState("");
   const [thinking, setThinking] = useState(false);
@@ -70,30 +70,24 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     if (!ready.current || ending.current) return;
     setQuestionDisplay(text);
     setSpeechError(false);
-    const synth = window.speechSynthesis;
-    if (!synth || !voice.current) {
+    setVoicePrompt(false);
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setSpeechError(true);
       done();
       return;
     }
-    activeSpeech.current = null;
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice.current;
-    utterance.lang = voice.current.lang;
-    utterance.rate = 0.97;
-    activeSpeech.current = utterance;
-    const finish = (failed: boolean) => {
-      if (activeSpeech.current !== utterance || !ready.current || ending.current) return;
-      activeSpeech.current = null;
-      setInterviewerTalking(false);
-      setSpeechError(failed);
-      done();
-    };
-    utterance.onend = () => finish(false);
-    utterance.onerror = () => finish(true);
+    speaker.current ??= createInterviewSpeaker(window.speechSynthesis);
     setInterviewerTalking(true);
-    synth.speak(utterance);
+    speaker.current.play(text, ok => {
+      if (!ready.current || ending.current) return;
+      setInterviewerTalking(false);
+      setSpeechError(!ok);
+      if (!ok && done === handleStartRecording) {
+        setVoicePrompt(true);
+        return;
+      }
+      done();
+    });
   }
 
   const parseAudio = async (blob: Blob) => {
@@ -220,7 +214,7 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     setRetry(false);
     setInterviewComplete(true);
     stopCapture();
-    window.speechSynthesis?.cancel();
+    speaker.current?.stop();
     try {
         setLoading(true);
         const sanitizedQuestions = responses.map(q => ({
@@ -335,11 +329,10 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
     }
   };
 
-  const closeModal = async () => {
+  const closeModal = () => {
     if (ready.current) return;
     ready.current = true;
     setModalOpen(false);
-    if (window.speechSynthesis) voice.current = await loadVoice(window.speechSynthesis);
     speak("Hi, I’m Selectify’s AI interviewer for the " + interviewInfo.jobProfile + " role. " + questions[0].question, handleStartRecording);
   };
 
@@ -383,12 +376,13 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
 
   useEffect(() => () => {
     ready.current = false;
-    activeSpeech.current = null;
     capture.current?.stream.getTracks().forEach(track => track.stop());
-    window.speechSynthesis?.cancel();
+    speaker.current?.stop();
   }, []);
 
   useEffect(()=>{
+    // Start loading the device voice list while the welcome dialog is open.
+    window.speechSynthesis?.getVoices();
     initModel();
   },[])
 
@@ -507,13 +501,22 @@ const Interview = ({interviewInfo, hosted = false}: Props) => {
                        <span className={cn(
                          "text-[10px] font-bold uppercase tracking-wider mb-1 transition-colors duration-300",
                          interviewerTalking ? "text-indigo-500" : "text-slate-400"
-                       )}>{speechError ? "Voice unavailable · Read below" : followUp ? "Follow-up" : "AI Interviewer"}</span>
+                       )}>{voicePrompt ? "Audio paused · Choose below" : speechError ? "Read the question below" : followUp ? "Follow-up" : "AI Interviewer"}</span>
                        <p className={cn(
                          "text-sm font-medium leading-tight max-h-[130px] overflow-y-auto transition-colors duration-300",
                          interviewerTalking ? "text-indigo-700 dark:text-indigo-300" : "text-slate-800 dark:text-slate-200"
                        )}>
                          {thinking ? "Considering your answer…" : questionDisplay}
                        </p>
+                       {voicePrompt && (
+                         <div className="mt-2 flex flex-wrap gap-2">
+                           <Button size="sm" onClick={() => speak(questionDisplay, handleStartRecording)}>Retry audio</Button>
+                           <Button size="sm" variant="outline" onClick={() => {
+                             setVoicePrompt(false);
+                             handleStartRecording();
+                           }}>Answer now</Button>
+                         </div>
+                       )}
                      </div>
                   </div>
                 </div>
